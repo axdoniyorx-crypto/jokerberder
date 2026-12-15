@@ -1,0 +1,30 @@
+databases:
+  - name: birbosbot-db
+    databaseName: birbosbot
+    user: birbosbot
+    plan: free             # Render Postgres (free: 30 kundan keyin muddati tugaydi — keyin paid plan)
+
+services:
+  - type: web
+    name: birbosbot
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: BOT_USERNAME
+        value: BirBosBot
+      - key: ADMIN_IDS
+        sync: false
+      - key: DATABASE_URL    # Render Postgres'dan avtomatik olinadi (Internal Database URL)
+        fromDatabase:
+          name: birbosbot-db
+          property: connectionString
+      - key: DB_SSLMODE      # ichki ulanishda SSL bo'lsa ishlatiladi, bo'lmasa oddiy ulanish
+        value: prefer
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: TZ_OFFSET_HOURS
+        value: "5"
