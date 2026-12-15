@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: birbosbot
+    runtime: docker
+    plan: free             # baza Supabase'da, shuning uchun disk shart emas
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: BOT_USERNAME
+        value: BirBosBot
+      - key: ADMIN_IDS
+        sync: false
+      - key: DATABASE_URL    # Supabase "Session pooler" havolasi
+        sync: false
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: TZ_OFFSET_HOURS
+        value: "5"
