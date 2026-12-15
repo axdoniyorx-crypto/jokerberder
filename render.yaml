@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: birbosbot
+    runtime: docker
+    plan: starter          # disk (bazani saqlash) uchun pullik reja kerak; bepul rejada diskni olib tashlang
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: BOT_USERNAME
+        value: BirBosBot
+      - key: ADMIN_IDS
+        sync: false
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: DB_PATH
+        value: /data/birbosbot.db
+      - key: TZ_OFFSET_HOURS
+        value: "5"
+    disk:
+      name: birbosbot-data
+      mountPath: /data
+      sizeGB: 1
