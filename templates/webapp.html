@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BirBosBot</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --fg: var(--tg-theme-text-color, #111111);
+    --hint: var(--tg-theme-hint-color, #7a7a7a);
+    --link: var(--tg-theme-link-color, #2481cc);
+    --btn: var(--tg-theme-button-color, #2481cc);
+    --btn-fg: var(--tg-theme-button-text-color, #ffffff);
+    --card: var(--tg-theme-secondary-bg-color, #f1f1f4);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; padding: 14px 14px 28px; background: var(--bg); color: var(--fg);
+         font: 15px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  header h1 { font-size: 20px; margin: 0; }
+  header span { color: var(--hint); font-size: 13px; }
+  .stats { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .stat { flex: 1; min-width: 90px; background: var(--card); border-radius: 12px; padding: 8px 10px; text-align: center; }
+  .stat b { display: block; font-size: 18px; }
+  .stat small { color: var(--hint); }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px; }
+  .tab { flex: 0 0 auto; border: 0; border-radius: 999px; padding: 8px 14px; background: var(--card); color: var(--fg); font-size: 14px; }
+  .tab.active { background: var(--btn); color: var(--btn-fg); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card { border: 0; border-radius: 14px; padding: 14px 10px; background: var(--card); color: var(--fg);
+          font-size: 14px; text-align: center; min-height: 58px; }
+  .card:active { opacity: .7; }
+  .panel { background: var(--card); border-radius: 16px; padding: 14px; margin-top: 4px; }
+  .panel h2 { margin: 0 0 6px; font-size: 17px; }
+  .panel p { margin: 0 0 12px; color: var(--hint); }
+  input[type=file], input[type=text], textarea, select { width: 100%; padding: 10px; border-radius: 10px;
+          border: 1px solid rgba(128,128,128,.35); background: var(--bg); color: var(--fg); font: inherit; margin-bottom: 10px; }
+  textarea { min-height: 96px; resize: vertical; }
+  .btn { width: 100%; border: 0; border-radius: 12px; padding: 12px; background: var(--btn); color: var(--btn-fg);
+         font-size: 16px; font-weight: 600; }
+  .btn.ghost { background: transparent; color: var(--link); font-weight: 500; margin-top: 6px; }
+  .btn[disabled] { opacity: .5; }
+  .status { margin-top: 10px; padding: 10px; border-radius: 10px; display: none; }
+  .status.show { display: block; }
+  .status.ok { background: rgba(46,160,67,.15); }
+  .status.err { background: rgba(218,54,51,.15); }
+  .status.info { background: rgba(128,128,128,.15); }
+  .notice { padding: 14px; border-radius: 12px; background: rgba(218,54,51,.12); text-align: center; }
+  footer { margin-top: 18px; text-align: center; color: var(--hint); font-size: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🤖 {{ handle }}</h1>
+  <span id="me"></span>
+</header>
+
+<div id="notice" class="notice" hidden></div>
+<div id="stats" class="stats" hidden></div>
+
+<div id="home" hidden>
+  <div id="tabs" class="tabs"></div>
+  <div id="grid" class="grid"></div>
+</div>
+
+<div id="panel" class="panel" hidden>
+  <h2 id="p-title"></h2>
+  <p id="p-hint"></p>
+  <div id="p-inputs"></div>
+  <button id="p-send" class="btn">Yuborish</button>
+  <button id="p-back" class="btn ghost">⬅️ Orqaga</button>
+  <div id="p-status" class="status"></div>
+</div>
+
+<footer>{{ handle }} • Natijalar bot chatiga yuboriladi</footer>
+
+<script>
+(function () {
+  var META = {{ meta|tojson }};
+  var tg = window.Telegram && window.Telegram.WebApp;
+  var initData = tg ? (tg.initData || "") : "";
+  var current = null, busy = false, activeSection = META.sections[0].key;
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function notice(msg) {
+    var n = $("notice"); n.textContent = msg; n.hidden = false;
+    $("home").hidden = true; $("panel").hidden = true; $("stats").hidden = true;
+  }
+  function status(msg, type) {
+    var s = $("p-status");
+    s.textContent = msg; s.className = "status show " + (type || "info");
+  }
+  function haptic(kind) {
+    try { if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred(kind); } catch (e) {}
+  }
+
+  if (tg) { tg.ready(); tg.expand(); }
+  if (!initData) {
+    notice("Bu sahifa faqat Telegram ichida ishlaydi. {{ handle }} orqali oching.");
+    return;
+  }
+
+  // ---------- statistika
+  function loadStats() {
+    fetch("/api/webapp/stats", { method: "POST", headers: { "X-Telegram-Init-Data": initData } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) { notice(d.error || "Xatolik"); return; }
+        if (d.status === "banned") { notice("🚫 Siz bloklangansiz."); return; }
+        if (d.status === "maintenance") { notice("🛠 Texnik ishlar olib borilmoqda."); return; }
+        $("me").textContent = d.name || "";
+        var box = $("stats"); box.innerHTML = "";
+        var items = [["Bugun", d.today], ["Jami amallar", d.actions]];
+        if (d.is_admin && d.global) {
+          items = items.concat([["Foydalanuvchilar", d.global.total_users], ["Bugungi faol", d.global.active_today]]);
+        }
+        items.forEach(function (it) {
+          var c = el("div", "stat"); c.appendChild(el("b", "", String(it[1]))); c.appendChild(el("small", "", it[0]));
+          box.appendChild(c);
+        });
+        if ($("panel").hidden) { box.hidden = false; $("home").hidden = false; }
+      })
+      .catch(function () { notice("Serverga ulanib bo'lmadi. Keyinroq urinib ko'ring."); });
+  }
+
+  // ---------- bo'limlar va funksiyalar
+  function renderTabs() {
+    var tabs = $("tabs"); tabs.innerHTML = "";
+    META.sections.forEach(function (s) {
+      var b = el("button", "tab" + (s.key === activeSection ? " active" : ""), s.title);
+      b.onclick = function () { activeSection = s.key; renderTabs(); renderGrid(); };
+      tabs.appendChild(b);
+    });
+  }
+  function renderGrid() {
+    var grid = $("grid"); grid.innerHTML = "";
+    META.funcs.filter(function (f) { return f.section === activeSection; }).forEach(function (f) {
+      var b = el("button", "card", f.title);
+      b.onclick = function () { openFunc(f); };
+      grid.appendChild(b);
+    });
+  }
+
+  function openFunc(f) {
+    current = f;
+    $("p-title").textContent = f.title;
+    $("p-hint").textContent = f.hint;
+    var box = $("p-inputs"); box.innerHTML = "";
+    var k = f.kind, inp;
+    if (k === "text") {
+      inp = el("textarea"); inp.id = "in-text"; inp.maxLength = META.maxQr; inp.placeholder = "Matn yoki havola...";
+      box.appendChild(inp);
+    } else if (k === "ig") {
+      inp = el("input"); inp.type = "text"; inp.id = "in-text"; inp.placeholder = "https://www.instagram.com/reel/...";
+      box.appendChild(inp);
+    } else {
+      inp = el("input"); inp.type = "file"; inp.id = "in-file";
+      inp.accept = { video: "video/*", voice: "audio/*,.ogg,.oga,.opus", audio: "audio/*,.mp3,.wav,.m4a,.ogg",
+                     image: "image/*", images: "image/*", image_fmt: "image/*", doc: ".docx,.xlsx,.txt" }[k] || "";
+      if (k === "images") inp.multiple = true;
+      box.appendChild(inp);
+      if (k === "image_fmt") {
+        var sel = el("select"); sel.id = "in-fmt";
+        ["jpg", "png", "webp"].forEach(function (x) { var o = el("option", "", x.toUpperCase()); o.value = x; sel.appendChild(o); });
+        box.appendChild(sel);
+      }
+    }
+    $("p-status").className = "status";
+    $("home").hidden = true; $("stats").hidden = true; $("panel").hidden = false;
+    if (tg && tg.BackButton) { tg.BackButton.show(); }
+  }
+  function closePanel() {
+    if (busy) return;
+    $("panel").hidden = true; $("home").hidden = false; $("stats").hidden = false;
+    if (tg && tg.BackButton) { tg.BackButton.hide(); }
+  }
+  $("p-back").onclick = closePanel;
+  if (tg && tg.BackButton) tg.BackButton.onClick(closePanel);
+
+  // ---------- yuborish
+  function setBusy(v) { busy = v; $("p-send").disabled = v; $("p-send").textContent = v ? "Yuborilmoqda..." : "Yuborish"; }
+
+  $("p-send").onclick = function () {
+    if (busy || !current) return;
+    var fd = new FormData();
+    fd.append("func", current.key);
+    if (current.kind === "text" || current.kind === "ig") {
+      var t = $("in-text").value.trim();
+      if (!t) { status("Avval matn kiriting.", "err"); return; }
+      fd.append("text", t);
+    } else {
+      var files = $("in-file").files;
+      if (!files.length) { status("Avval fayl tanlang.", "err"); return; }
+      if (current.kind === "images" && files.length > META.maxPdf) { status("Maksimal " + META.maxPdf + " ta rasm.", "err"); return; }
+      for (var i = 0; i < files.length; i++) fd.append("files", files[i]);
+      if (current.kind === "image_fmt") fd.append("fmt", $("in-fmt").value);
+    }
+    setBusy(true); status("Yuborilmoqda...", "info");
+    fetch("/api/webapp/process", { method: "POST", headers: { "X-Telegram-Init-Data": initData }, body: fd })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        setBusy(false);
+        if (d.ok) { status("✅ " + d.message, "ok"); haptic("success"); loadStatsLater(); }
+        else { status("⚠️ " + (d.error || "Xatolik yuz berdi."), "err"); haptic("error"); }
+      })
+      .catch(function () { setBusy(false); status("⚠️ Tarmoq xatosi. Qayta urinib ko'ring.", "err"); });
+  };
+
+  function loadStatsLater() { setTimeout(function () { if (!$("home").hidden || !$("panel").hidden) loadStats(); }, 6000); }
+
+  renderTabs(); renderGrid(); loadStats();
+})();
+</script>
+</body>
+</html>
